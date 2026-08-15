@@ -57,6 +57,7 @@ from functools import wraps
 import telethon.errors.rpcerrorlist
 from sanitize import sanitize_user_content, sanitize_name, sanitize_dict, format_tool_result
 from telegram_mcp.client_identity import client_identity_kwargs
+from telegram_mcp import allowlist
 
 
 class ValidationError(Exception):
@@ -1338,7 +1339,7 @@ async def _resolve(getter: str, identifier: Union[int, str], client, label: str)
         # An id that came from a saved alias is exact; guessing marked variants of
         # it could deliver to a completely unrelated chat.
         from_alias = identifier is not original
-        return await _resolve_with_retries(
+        resolved = await _resolve_with_retries(
             getter, identifier, client, label, try_marked=not from_alias
         )
     except (ValueError, *_PEER_ERRORS) as error:
@@ -1348,6 +1349,11 @@ async def _resolve(getter: str, identifier: Union[int, str], client, label: str)
         if needs_user:
             raise needs_user from error
         raise
+
+    # Local patch: gate every peer-addressed tool on TELEGRAM_ALLOWED_CHATS.
+    # Outside the handler above so a denial never reads as a lookup failure and
+    # never turns into an alias question.
+    return allowlist.check(resolved, original)
 
 
 async def resolve_entity(identifier: Union[int, str], client=None) -> Any:
