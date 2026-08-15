@@ -88,7 +88,27 @@ async def _serve(transport: str) -> None:
     "sse" is kept for clients that only support the legacy SSE transport.
     """
     if transport in ("http", "sse"):
-        mcp.settings.host = os.getenv("MCP_HOST", "127.0.0.1")
+        # Local patch: this deployment is stdio-only by policy. A network
+        # transport here would expose a full Telegram session to the LAN and to
+        # every tailnet peer, so refuse it outright rather than trust the
+        # MCP_HOST default -- .env cannot enforce this, since load_dotenv() lets
+        # a shell variable win. Set TELEGRAM_MCP_ALLOW_NETWORK=1 to override
+        # deliberately.
+        if os.getenv("TELEGRAM_MCP_ALLOW_NETWORK", "").strip().lower() not in ("1", "true", "yes"):
+            raise SystemExit(
+                f"Refusing to start with MCP_TRANSPORT={transport!r}: this install is "
+                "stdio-only. A network transport would serve a session with full "
+                "Telegram account authority. Set TELEGRAM_MCP_ALLOW_NETWORK=1 if this "
+                "is really intended."
+            )
+        host = os.getenv("MCP_HOST", "127.0.0.1")
+        if host not in ("127.0.0.1", "::1", "localhost"):
+            raise SystemExit(
+                f"Refusing to bind MCP_HOST={host!r}: only loopback is allowed. "
+                "This host is on a tailnet, so a non-loopback bind is reachable by "
+                "every peer on it, not just the LAN."
+            )
+        mcp.settings.host = host
         mcp.settings.port = int(os.getenv("MCP_PORT", "8765"))
         _configure_transport_security()
         if transport == "http":

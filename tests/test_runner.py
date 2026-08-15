@@ -3,6 +3,16 @@ import pytest
 from telegram_mcp import runner
 
 
+@pytest.fixture(autouse=True)
+def _allow_network_transports(monkeypatch):
+    """Local patch: these tests predate the stdio-only guard in _serve().
+
+    They assert upstream transport wiring, which now requires an explicit
+    opt-in. The guard itself is covered by tests/test_transport_guard.py.
+    """
+    monkeypatch.setenv("TELEGRAM_MCP_ALLOW_NETWORK", "1")
+
+
 class _FakeClient:
     def __init__(self, *, authorized: bool):
         self.authorized = authorized
@@ -78,13 +88,15 @@ async def test_serve_defaults_to_stdio(monkeypatch, transport):
 async def test_serve_http_transports_bind_host_and_port(monkeypatch, transport):
     fake = _FakeMcp()
     monkeypatch.setattr(runner, "mcp", fake)
-    monkeypatch.setenv("MCP_HOST", "0.0.0.0")
+    # Local patch: upstream bound 0.0.0.0 here. This install refuses any
+    # non-loopback bind, so the host is pinned to loopback instead.
+    monkeypatch.setenv("MCP_HOST", "127.0.0.1")
     monkeypatch.setenv("MCP_PORT", "9000")
 
     await runner._serve(transport)
 
     assert fake.ran == transport
-    assert fake.settings.host == "0.0.0.0"
+    assert fake.settings.host == "127.0.0.1"
     assert fake.settings.port == 9000
 
 
