@@ -16,12 +16,21 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 from typing import Any, Optional
 
 from telethon import utils
 
 _ENV_VAR = "TELEGRAM_ALLOWED_CHATS"
 _SPLIT = re.compile(r"[,\s;]+")
+_LINE = re.compile(rf"^{_ENV_VAR}=(.*)$", re.MULTILINE)
+_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+
+# (mtime, raw value) of the last successful read, so add_chat.py's edits to
+# .env take effect on the next tool call instead of requiring a process
+# restart -- load_dotenv() only ever copies the file into os.environ once, at
+# import time, so os.getenv alone would keep serving a stale snapshot.
+_cache: tuple[float, Optional[str]] = (-1.0, None)
 
 
 class ChatNotAllowed(PermissionError):
@@ -63,8 +72,35 @@ def _id_forms(value: int) -> set[int]:
     return forms
 
 
+def _read_raw() -> Optional[str]:
+    """Current TELEGRAM_ALLOWED_CHATS value, preferring the live .env file.
+
+    Falls back to the process environment when the file is missing (e.g. in
+    tests that set the var directly) or unreadable.
+    """
+    global _cache
+    try:
+        mtime = _ENV_PATH.stat().st_mtime
+    except OSError:
+        return os.getenv(_ENV_VAR)
+
+    cached_mtime, cached_value = _cache
+    if mtime == cached_mtime:
+        return cached_value
+
+    try:
+        text = _ENV_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return os.getenv(_ENV_VAR)
+
+    match = _LINE.search(text)
+    value = match.group(1).strip() if match else None
+    _cache = (mtime, value)
+    return value
+
+
 def _load() -> tuple[frozenset[int], frozenset[str]]:
-    return _parse(os.getenv(_ENV_VAR))
+    return _parse(_read_raw())
 
 
 def is_active() -> bool:

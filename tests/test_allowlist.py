@@ -20,9 +20,8 @@ class FakeChannel:
         self.megagroup = False
 
 
-@pytest.fixture(autouse=True)
-def clear_env(monkeypatch):
-    monkeypatch.delenv("TELEGRAM_ALLOWED_CHATS", raising=False)
+# Env isolation (including allowlist._ENV_PATH) is handled by the autouse
+# _isolate_local_patch_env fixture in conftest.py.
 
 
 def test_inactive_when_unset_passes_everything():

@@ -29,6 +29,7 @@ Message sent successfully:
 - [Requirements](#requirements)
 - [Quick Start](#quick-start)
 - [MCP Client Configuration](#mcp-client-configuration)
+- [Chat Allowlist](#chat-allowlist)
 - [Multi-Account Setup](#multi-account-setup)
 - [Device Identity](#device-identity)
 - [Proxy Support](#proxy-support)
@@ -287,6 +288,68 @@ For stdio-only clients, bridge with [mcp-remote](https://www.npmjs.com/package/m
   }
 }
 ```
+
+## Chat Allowlist
+
+Local patch, not upstream (`telegram_mcp/allowlist.py`). Upstream exposes every
+read-only tool across the whole account; this narrows all peer-addressed tools
+to an explicit, deny-by-default set of chats, so an agent can't wander into a
+DM or group it was never meant to see. It doesn't reduce what the Telegram
+session itself can do — the credential still has full account authority — it
+only restricts what the MCP tool surface will resolve.
+
+Configure it via `TELEGRAM_ALLOWED_CHATS` in `.env`: a space/comma-separated
+list of numeric chat ids and/or `@usernames`. Leaving it unset (or blank)
+disables the guard entirely, matching upstream behavior. Prefer numeric ids in
+the list itself — a channel can rename its `@username`, the id is stable — and
+keep the `@username`/title as a comment above each id so the list stays
+legible:
+
+```env
+# --- Chat allowlist (local patch) — deny-by-default ---
+#   -1001234567890  @some_channel  "Some Channel Title"
+TELEGRAM_ALLOWED_CHATS=-1001234567890
+```
+
+### Adding a chat: `add_chat.py`
+
+Resolving a username to an id by hand and pasting it into `.env` is easy to
+get subtly wrong, and a wrong id fails as a silent denial rather than an
+error. `add_chat.py` does it properly instead: it resolves each `@username`
+with Telethon, confirms messages are actually readable (so a private chat the
+account hasn't joined fails loudly, not after the fact), and only then edits
+`TELEGRAM_ALLOWED_CHATS` in this project's `.env` in place — appending a
+comment with the id, username, and title next to the entry it explains.
+
+This script is **not part of this repo** — it lives alongside a downstream
+consumer (e.g. `tg_digest/add_chat.py`) and reaches into this project's
+`.env` by hardcoded path, since that consumer needs the same chat list this
+server enforces. Run it from wherever it actually lives, using an
+interpreter that has `telethon` and `python-dotenv` installed (this
+project's own `.venv` works):
+
+```bash
+/path/to/telegram-mcp/.venv/bin/python /path/to/tg_digest/add_chat.py @some_channel @another_group
+```
+
+It also mirrors `id -> {username, title, kind}` into a small JSON map used by
+that downstream tooling (e.g. a digest pipeline that needs to resolve chats
+it hasn't joined) — see `update_chats_map()` in the script if you need to
+point that at a different file.
+
+### Edits apply without restarting the server
+
+`TELEGRAM_ALLOWED_CHATS` is re-read straight from `.env` on every allowlist
+check (cached by the file's mtime, so it isn't reparsed on every call) —
+**not** from the process's `os.environ` snapshot, which `load_dotenv()` only
+ever populates once, at import time. So after running `add_chat.py`, the new
+chat is usable on the very next tool call — no need to restart the MCP
+server or the client session.
+
+This only covers the *allowlist data*. Restarting is still required after
+changing the server's own code (e.g. editing `allowlist.py` itself, or
+upgrading the package) — Python doesn't hot-reload source files, only the
+`.env` this section reads is re-read live.
 
 ## Multi-Account Setup
 
