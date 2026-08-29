@@ -346,11 +346,6 @@ ever populates once, at import time. So after running `add_chat.py`, the new
 chat is usable on the very next tool call — no need to restart the MCP
 server or the client session.
 
-This only covers the *allowlist data*. Restarting is still required after
-changing the server's own code (e.g. editing `allowlist.py` itself, or
-upgrading the package) — Python doesn't hot-reload source files, only the
-`.env` this section reads is re-read live.
-
 ## Multi-Account Setup
 
 Use suffixed session variables to configure multiple Telegram accounts:
